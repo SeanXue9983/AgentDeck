@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.dev/
+.env
+*.log
+
+# ZCode session artifacts
+.zcode/
+
+# branding workdir intermediates are committed; nothing to exclude
+example/paseo/

@@ -1,0 +1,59 @@
+{
+  "name": "agentdeck",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AgentDeck: personal coding-agent deck (daemon backend + browser UI), based on paseo",
+  "license": "Apache-2.0",
+  "workspaces": [
+    "packages/protocol",
+    "packages/relay",
+    "packages/client",
+    "packages/highlight",
+    "packages/plugin",
+    "packages/server",
+    "packages/cli",
+    "packages/expo-two-way-audio",
+    "packages/react-native-enriched-markdown",
+    "packages/app"
+  ],
+  "scripts": {
+    "postinstall": "node scripts/postinstall-patches.mjs",
+    "build": "npm run build --workspaces --if-present",
+    "build:protocol": "npm run build --workspace=@getpaseo/protocol",
+    "build:relay": "npm run build --workspace=@getpaseo/relay",
+    "build:highlight": "npm run build --workspace=@getpaseo/highlight",
+    "build:client": "npm run build --workspace=@getpaseo/client",
+    "build:plugin": "npm run build --workspace=@getpaseo/plugin",
+    "build:server-deps": "concurrently --kill-others-on-fail --names client,highlight --prefix-colors yellow,green \"npm run build:client\" \"npm run build:highlight\" && npm run build:plugin",
+    "build:server": "npm run build:server-deps && npm run build --workspace=@getpaseo/server && npm run build --workspace=@getpaseo/cli",
+    "build:app-deps": "concurrently --kill-others-on-fail --names client,highlight,audio --prefix-colors yellow,green,blue \"npm run build:client\" \"npm run build:highlight\" \"npm run build --workspace=@getpaseo/expo-two-way-audio\" && npm run build:plugin",
+    "build:web-ui": "node scripts/build-daemon-web-ui.mjs",
+    "start": "bash ./scripts/start-daemon.sh",
+    "typecheck:server": "npm run typecheck --workspace=@getpaseo/relay && npm run typecheck --workspace=@getpaseo/protocol && npm run typecheck --workspace=@getpaseo/client && npm run typecheck --workspace=@getpaseo/server && npm run typecheck --workspace=@getpaseo/cli",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.14",
+    "@typescript/native-preview": "^7.0.0-dev.20260423.1",
+    "concurrently": "^9.2.1",
+    "cross-env": "^10.1.0",
+    "expo-module-scripts": "^5.0.8",
+    "patch-package": "^8.0.1",
+    "typescript": "^5.9.3",
+    "ws": "^8.20.0"
+  },
+  "overrides": {
+    "@codemirror/language": "6.12.4",
+    "@codemirror/view": "6.43.6",
+    "lightningcss": "1.30.1",
+    "pkijs": "3.4.2",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "tiny-async-pool": {
+      "semver@^5": "5.7.2"
+    }
+  },
+  "engines": {
+    "node": ">=22.16.0"
+  }
+}
