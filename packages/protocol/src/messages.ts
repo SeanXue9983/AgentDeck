@@ -211,6 +211,18 @@ const MutableDaemonProviderConfigSchema = z
     enabled: z.boolean().optional(),
     additionalModels: z.array(MutableDaemonProviderModelSchema).optional(),
     shownModels: z.array(z.string()).optional(),
+    // What the provider runs instead of its own launch: the binary, then its arguments, and
+    // the environment it runs in.
+    command: z.array(z.string().min(1)).min(1).optional(),
+    env: z.record(z.string(), z.string()).optional(),
+  })
+  .passthrough();
+
+// A patch may also clear those two: null sends the provider back to its own launch.
+const MutableDaemonProviderConfigPatchSchema = MutableDaemonProviderConfigSchema.partial()
+  .extend({
+    command: z.array(z.string().min(1)).min(1).nullable().optional(),
+    env: z.record(z.string(), z.string()).nullable().optional(),
   })
   .passthrough();
 
@@ -352,7 +364,7 @@ export const MutableDaemonConfigPatchSchema = z
     // COMPAT(legacyToolsConfig): added in v0.18.2, keep while older clients patch browserTools.enabled.
     browserTools: MutableBrowserToolsConfigSchema.partial().optional(),
     providers: z
-      .record(z.string(), MutableDaemonProviderConfigSchema.partial().passthrough())
+      .record(z.string(), MutableDaemonProviderConfigPatchSchema)
       .optional(),
     removeProviders: z.array(z.string().min(1)).optional(),
     metadataGeneration: MutableMetadataGenerationConfigPatchSchema.optional(),

@@ -25,6 +25,7 @@ import {
 } from "./detail-sections";
 import { DiagnosticSheet } from "./diagnostic-sheet";
 import { useProviderConfigActions, type ProviderEntry } from "./provider-config";
+import { LaunchCommandSection } from "./launch-command-section";
 import { ProviderModels } from "./provider-models";
 import { ProviderNotice } from "./provider-notice";
 import { ProviderRefreshButton, useCheckedLabel, type ProviderRefresh } from "./provider-refresh";
@@ -80,8 +81,9 @@ export function useProviderDetail({
 }
 
 /**
- * Everything about one provider, top to bottom: what is wrong, whether it runs, its installation,
- * its models, then the rare actions. The page and the sheet frame the same body.
+ * Everything about one provider, top to bottom: what is wrong, whether it runs, how it is
+ * launched, its installation, its models, then the rare actions. The page and the sheet frame
+ * the same body.
  *
  * Refresh sits with the model list, which is what it is most often pressed for. A provider that
  * lists no models of its own keeps it under Troubleshooting.
@@ -122,6 +124,7 @@ export function ProviderDetail({
     <View testID="provider-detail">
       {sections.error !== null ? <ProviderErrorAlert label={label} error={sections.error} /> : null}
       <EnabledCard serverId={serverId} entry={entry} />
+      <LaunchCommandSection serverId={serverId} entry={entry} />
       <ProviderInstallationSection
         state={shownInstallation}
         updates={installation.updates}

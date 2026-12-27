@@ -45,7 +45,8 @@ interface SupportedMutableConfigPatch {
   usage?: { enabled: boolean };
   // COMPAT(legacyToolsConfig): added in v0.18.2, remove after 2027-06-01.
   browserTools?: { enabled?: boolean };
-  providers?: MutableDaemonConfig["providers"];
+  // A provider's launch override may be cleared with null; see settlePatchedProviders.
+  providers?: MutableDaemonConfigPatch["providers"];
   removeProviders?: string[];
   metadataGeneration?: Partial<MutableDaemonConfig["metadataGeneration"]>;
   autoArchiveAfterMerge?: boolean;
@@ -107,6 +108,51 @@ function getLogger(logger: LoggerLike | undefined): LoggerLike | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The fields a provider patch clears. Null is the client's "back to the provider's own value",
+ * so it never reaches a stored override: the fields are handed back to be deleted instead.
+ */
+function splitClearedProviderFields(provider: Record<string, unknown>): {
+  values: Record<string, unknown>;
+  clearedKeys: string[];
+} {
+  const values: Record<string, unknown> = {};
+  const clearedKeys: string[] = [];
+  for (const [key, value] of Object.entries(provider)) {
+    if (value === null) clearedKeys.push(key);
+    else values[key] = value;
+  }
+  return { values, clearedKeys };
+}
+
+/**
+ * In-memory twin of the persisted merge, for the providers a patch named. A field the patch set
+ * to null is removed rather than kept as null, and `env` is the whole map the app wrote, as
+ * config.json stores it, where a deep merge would keep variables it no longer lists. An override
+ * a clear emptied is removed, as it is on disk. Untouched providers are returned as they are.
+ */
+function settlePatchedProviders<T extends Record<string, unknown>>(
+  providers: T,
+  patchProviders: Record<string, unknown> | undefined,
+): T {
+  if (!patchProviders) return providers;
+  const next: Record<string, unknown> = { ...providers };
+  for (const [providerId, patch] of Object.entries(patchProviders)) {
+    const provider = next[providerId];
+    if (!isRecord(provider) || !isRecord(patch)) continue;
+    const settled = Object.fromEntries(
+      Object.entries(provider).filter(([, value]) => value !== null),
+    );
+    if (patch.env !== undefined && patch.env !== null) settled.env = patch.env;
+    if (Object.values(patch).includes(null) && Object.keys(settled).length === 0) {
+      delete next[providerId];
+      continue;
+    }
+    next[providerId] = settled;
+  }
+  return next as T;
 }
 
 function deepMerge<T extends Record<string, unknown>>(
@@ -557,7 +603,7 @@ function pickSupportedPatchFields(patch: MutableDaemonConfigPatch): SupportedMut
 
 export function applyMutableProviderConfigToOverrides(
   baseOverrides: Record<string, ProviderOverride> | undefined,
-  mutableProviders: MutableDaemonConfig["providers"] | undefined,
+  mutableProviders: MutableDaemonConfigPatch["providers"] | undefined,
 ): Record<string, ProviderOverride> | undefined {
   if (!baseOverrides && (!mutableProviders || Object.keys(mutableProviders).length === 0)) {
     return undefined;
@@ -566,8 +612,9 @@ export function applyMutableProviderConfigToOverrides(
   const nextOverrides: Record<string, ProviderOverride> = { ...baseOverrides };
   for (const [providerId, providerConfig] of Object.entries(mutableProviders ?? {})) {
     const previousOverride = nextOverrides[providerId];
-    const parsedOverride = ProviderOverrideSchema.strip().parse(providerConfig);
-    nextOverrides[providerId] = withNormalizedShownModels({
+    const { values, clearedKeys } = splitClearedProviderFields(providerConfig);
+    const parsedOverride = ProviderOverrideSchema.strip().parse(values);
+    const merged: Record<string, unknown> = withNormalizedShownModels({
       ...previousOverride,
       ...parsedOverride,
       ...(parsedOverride.paseoTools
@@ -579,6 +626,15 @@ export function applyMutableProviderConfigToOverrides(
           }
         : {}),
     });
+    for (const key of clearedKeys) {
+      delete merged[key];
+    }
+    // An override a clear emptied is no override, which is how config.json looked before one was set.
+    if (clearedKeys.length > 0 && Object.keys(merged).length === 0) {
+      delete nextOverrides[providerId];
+      continue;
+    }
+    nextOverrides[providerId] = merged as ProviderOverride;
   }
 
   return nextOverrides;
@@ -673,12 +729,16 @@ export class DaemonConfigStore {
   }
 
   private foldPatchProfiles<
-    T extends { agentProfiles?: AgentProfile[]; providers?: Record<string, ProviderOverride> },
+    T extends { agentProfiles?: AgentProfile[]; providers?: Record<string, unknown> },
   >(submittedPatch: T): T {
     return foldConfigProfiles({
       config: submittedPatch,
-      // The provider graph this request will commit, so `extends` survives a partial edit.
-      providers: deepMerge(this.current.providers ?? {}, submittedPatch.providers ?? {}),
+      // The provider graph this request will commit, so `extends` survives a partial edit. Only
+      // `extends` is read, which a launch the patch clears (null) cannot change.
+      providers: deepMerge(this.current.providers ?? {}, submittedPatch.providers ?? {}) as Record<
+        string,
+        ProviderOverride
+      >,
       source: "client write",
       held: this.current.agentProfiles,
     });
@@ -697,7 +757,9 @@ export class DaemonConfigStore {
     const { features: speechPatch, ...configPatch } = patch;
     const removedProviders = Array.from(new Set(removeProviders));
     const merged = deepMerge(this.current, configPatch);
-    merged.providers = withNormalizedProvidersShownModels(merged.providers);
+    merged.providers = withNormalizedProvidersShownModels(
+      settlePatchedProviders(merged.providers, configPatch.providers),
+    );
     syncToolsConfigOnMerged(merged, this.current, patch);
     if (speechPatch !== undefined) Object.assign(merged, this.readPatchedSpeech(speechPatch));
     if (parsedPatch.skills?.selection !== undefined) {

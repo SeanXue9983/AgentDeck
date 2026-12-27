@@ -107,6 +107,32 @@ describe("applyMutableProviderConfigToOverrides", () => {
       },
     });
   });
+
+  test("a field set to null returns the provider to its own value", () => {
+    expect(
+      applyMutableProviderConfigToOverrides(
+        {
+          claude: {
+            enabled: false,
+            command: ["claude", "--dangerously-skip-permissions"],
+            env: { ANTHROPIC_BASE_URL: "https://example.com" },
+          },
+        },
+        { claude: { command: null, env: null } },
+      ),
+    ).toEqual({ claude: { enabled: false } });
+  });
+
+  test("a clear that empties an override removes its entry", () => {
+    expect(
+      applyMutableProviderConfigToOverrides(
+        { claude: { command: ["claude"] } },
+        { claude: { command: null } },
+      ),
+    ).toEqual({});
+    // Nothing was cleared, so an empty patch still registers the provider's entry as before.
+    expect(applyMutableProviderConfigToOverrides(undefined, { claude: {} })).toEqual({ claude: {} });
+  });
 });
 
 describe("DaemonConfigStore", () => {
@@ -909,6 +935,90 @@ describe("DaemonConfigStore", () => {
       enabled: false,
       paseoTools: { enabled: true, disabledTools: ["create_agent"] },
     });
+  });
+
+  test("patch sets and clears a provider's launch command and env", async () => {
+    const paseoHome = mkdtempSync(path.join(tmpdir(), "paseo-daemon-config-store-"));
+    tempDirs.push(paseoHome);
+    writeFileSync(
+      path.join(paseoHome, "config.json"),
+      JSON.stringify({ agents: { providers: { claude: { enabled: false } } } }),
+    );
+    const store = new DaemonConfigStore(paseoHome, {
+      mcp: { injectIntoAgents: true },
+      browserTools: { enabled: false },
+      providers: { claude: { enabled: false } },
+      metadataGeneration: { providers: [] },
+      autoArchiveAfterMerge: false,
+      enableTerminalAgentHooks: false,
+      appendSystemPrompt: "",
+    });
+    const expected = () => ({
+      inMemory: store.get().providers.claude,
+      persisted: loadPersistedConfig(paseoHome).agents?.providers?.claude,
+    });
+
+    await store.patch({
+      providers: {
+        claude: {
+          command: ["claude", "--dangerously-skip-permissions"],
+          env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+        },
+      },
+    });
+    expect(expected()).toEqual({
+      inMemory: {
+        enabled: false,
+        command: ["claude", "--dangerously-skip-permissions"],
+        env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+      },
+      persisted: {
+        enabled: false,
+        command: ["claude", "--dangerously-skip-permissions"],
+        env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
+      },
+    });
+
+    // The app writes the whole map, so a variable the new map leaves out is gone everywhere.
+    await store.patch({ providers: { claude: { env: { ANTHROPIC_BASE_URL: "https://example.com" } } } });
+    expect(expected()).toEqual({
+      inMemory: {
+        enabled: false,
+        command: ["claude", "--dangerously-skip-permissions"],
+        env: { ANTHROPIC_BASE_URL: "https://example.com" },
+      },
+      persisted: {
+        enabled: false,
+        command: ["claude", "--dangerously-skip-permissions"],
+        env: { ANTHROPIC_BASE_URL: "https://example.com" },
+      },
+    });
+
+    await store.patch({ providers: { claude: { command: null, env: null } } });
+    expect(expected()).toEqual({ inMemory: { enabled: false }, persisted: { enabled: false } });
+  });
+
+  test("clearing a launch override that was the provider's whole entry removes the entry", async () => {
+    const paseoHome = mkdtempSync(path.join(tmpdir(), "paseo-daemon-config-store-"));
+    tempDirs.push(paseoHome);
+    writeFileSync(
+      path.join(paseoHome, "config.json"),
+      JSON.stringify({ agents: { providers: { claude: { command: ["claude"] } } } }),
+    );
+    const store = new DaemonConfigStore(paseoHome, {
+      mcp: { injectIntoAgents: true },
+      browserTools: { enabled: false },
+      providers: { claude: { command: ["claude"] } },
+      metadataGeneration: { providers: [] },
+      autoArchiveAfterMerge: false,
+      enableTerminalAgentHooks: false,
+      appendSystemPrompt: "",
+    });
+
+    await store.patch({ providers: { claude: { command: null } } });
+
+    expect(store.get().providers).toEqual({});
+    expect(loadPersistedConfig(paseoHome).agents?.providers).toEqual({});
   });
 
   test("patch removes provider entries from config.json", async () => {

@@ -32,10 +32,14 @@ function run(command, args, options) {
   });
 }
 
+// npm is npm.cmd on Windows, which Node only spawns through a shell.
+const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
+
 async function exportBrowserWebApp() {
   console.log("Exporting browser web app...");
-  await run("npm", ["run", "build:web", "--workspace=@getpaseo/app"], {
+  await run(NPM, ["run", "build:web", "--workspace=@getpaseo/app"], {
     cwd: REPO_ROOT,
+    shell: process.platform === "win32",
   });
 }
 
