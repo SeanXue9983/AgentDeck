@@ -72,10 +72,11 @@ Pod::Spec.new do |s|
     math_explicit = false
   end
 
-  # RaTeX is downloaded at postinstall and kept out of the tarball. Reconcile the
-  # request with the vendored tree: an explicit opt-in with the tree missing or
-  # incomplete fails loud; on by default but missing (a partial/failed download, or a
-  # monorepo root opt-out) falls back to a clean build without math.
+  # RaTeX is downloaded at postinstall (macOS hosts only) and kept out of the tarball.
+  # Reconcile the request with the vendored tree: an explicit opt-in with the tree
+  # missing or incomplete fails loud; on by default but missing (a partial/failed
+  # download, an install on another OS, or a monorepo root opt-out) falls back to a
+  # clean build without math.
   enable_math = math_requested && ratex_present
   if !math_requested
     EnrichedMarkdownConfig.warn_once(:math_disabled, '[ReactNativeEnrichedMarkdown] LaTeX math disabled via ' \

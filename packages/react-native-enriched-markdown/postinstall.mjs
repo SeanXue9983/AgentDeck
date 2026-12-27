@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Thin wrapper that invokes vendor-grammars.mjs and vendor-ratex.mjs in
 // consumer mode (--from-npm) to download vendored native assets after install.
+// RaTeX is consumed only by the iOS/macOS native build, which runs on macOS, so
+// on any other host it is skipped instead of downloaded.
 //
 // In the monorepo, grammar-versions.json is not present at the expected path
 // (it is only copied during prepack), so this script is a no-op -- the
@@ -278,9 +280,15 @@ if (enableCodeHighlight) {
   console.log(`${LOG} code highlighting disabled via package.json ("enriched-markdown".enableCodeHighlight = false); skipping tree-sitter grammars.`);
 }
 
-// RaTeX XCFramework + Swift sources + fonts (iOS math)
+// RaTeX XCFramework + Swift sources + fonts (iOS math).
+// Only the Apple native build links them (see the podspec), and that build only
+// runs on macOS. Elsewhere nothing can use the download, so it is skipped rather
+// than fetched. A Mac that consumes a node_modules installed on another host
+// re-runs this script to fetch them; the podspec's missing-asset message says so.
 if (process.env.PASEO_FDROID_BUILD === '1') {
   console.log(`${LOG} F-Droid build (PASEO_FDROID_BUILD=1); skipping RaTeX iOS assets.`);
+} else if (process.platform !== 'darwin') {
+  console.log(`${LOG} ${process.platform} host; skipping RaTeX iOS assets (only macOS runs the iOS build that needs them).`);
 } else if (!enableMath) {
   console.log(`${LOG} math disabled via package.json ("enriched-markdown".enableMath = false); skipping RaTeX.`);
 } else if (fs.existsSync(ratexManifest) && fs.existsSync(vendorRatex)) {
